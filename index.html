@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y3AlMvZBIRAwNW2+jguiQEa55qVdCKlg9Q9ID8t0UYg=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2UcPcTUfRoINE58HcsbO7XH70ysygh2wrvAb4xtKfU0=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://www.googleapis.com https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -891,7 +891,7 @@
         <div class="brand-icon">RL</div>
         <div>
           <div style="font-weight: 900; font-size: 17px; letter-spacing: 0.06em;">Range Lab<span class="cg-lite-badge" id="cg-mode-badge">LITE</span></div>
-          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.12.2 · motor 1.9.2</div>
+          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.13 · motor 1.9.2</div>
         </div>
       </div>
 
@@ -1619,6 +1619,17 @@
   <script>
   (function () {
     'use strict';
+
+    /* Vuelta del inicio de sesión de Google (el token viene en el #fragmento de la URL). */
+    let GD_RET = null;
+    try {
+      const hs = String(location.hash || '');
+      if (/[#&](access_token|error)=/.test(hs)) {
+        const q = new URLSearchParams(hs.slice(1));
+        GD_RET = { token: q.get('access_token') || '', exp: +(q.get('expires_in') || 3600), state: q.get('state') || '', error: q.get('error') || '' };
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    } catch (_) {}
 
     // Se conserva la clave original para que la nueva interfaz lea los datos existentes.
     const STORAGE_KEY = 'rangelog_v2_master_db';
@@ -4878,6 +4889,96 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
       return res;
     }
 
+    /* ---- almacén remoto: Supabase (filas) o Google Drive (un archivo cifrado en la carpeta oculta de la app) ---- */
+    function sbBackend(c) {
+      return {
+        list: syListRemote, fetch: syFetchPayloads,
+        async put(rows) { rows = rows.map(x => Object.assign({ user_id: c.uid }, x)); for (let i = 0; i < rows.length; i += 4) await syReq('/rest/v1/rl_records?on_conflict=user_id,kind,rid', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 4)) }); },
+        async del(kind, rid) { await syReq('/rest/v1/rl_records?kind=eq.' + encodeURIComponent(kind) + '&rid=eq.' + encodeURIComponent(rid), { method: 'DELETE' }); },
+        async commit() { return true; }
+      };
+    }
+    const RL_GDRIVE_CLIENT_ID = '';
+    const GD_API = 'https://www.googleapis.com', GD_FILE = 'rangelab-sync.json', GD_SCOPE = 'https://www.googleapis.com/auth/drive.appdata', GD_PEND = 'rl_gd_pending_v1', GD_SILENT = 'rl_gd_silent_v1';
+    function gdClientId() { const c = syCfg(); return String(c.gcid || RL_GDRIVE_CLIENT_ID || '').trim(); }
+    function gdCanRun() { return location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+    function gdRedirectUri() { return location.origin + location.pathname.replace(/index\.html$/i, ''); }
+    function gdExpired(c) { return !c.access || Date.now() > (c.exp || 0); }
+    function gdAuthErr() { const e = new Error('La conexión con Google caduca cada hora por seguridad. Pulsa «Reconectar con Google».'); e.auth = true; return e; }
+    function gdAuth(silent) {
+      const cid = gdClientId(); if (!cid) throw new Error('Falta el ID de cliente de Google.');
+      if (!gdCanRun()) throw new Error('Google Drive solo funciona con la app abierta desde la web (https://…), no como archivo.');
+      const st = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, '0')).join('');
+      cgSet(GD_PEND, JSON.stringify({ state: st, t: Date.now(), silent: !!silent }));
+      const c = syCfg(), p = new URLSearchParams({ client_id: cid, redirect_uri: gdRedirectUri(), response_type: 'token', scope: GD_SCOPE, state: st, include_granted_scopes: 'true' });
+      if (silent) p.set('prompt', 'none'); else p.set('prompt', 'select_account');
+      if (c.email) p.set('login_hint', c.email);
+      location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString());
+    }
+    async function gdReq(path, opts) {
+      const c = syCfg(); if (gdExpired(c)) throw gdAuthErr();
+      opts = opts || {};
+      const r = await fetch(GD_API + path, { method: opts.method || 'GET', headers: Object.assign({ Authorization: 'Bearer ' + c.access }, opts.headers || {}), body: opts.body });
+      if (r.status === 401) throw gdAuthErr();
+      if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('Google Drive respondió con un error (' + r.status + '). ' + (r.status === 403 ? 'Revisa que la API de Google Drive esté activada y que tu cuenta tenga permiso. ' : '') + t.slice(0, 120)); }
+      if (r.status === 204) return null; const t = await r.text(); if (opts.raw) return t; return t ? JSON.parse(t) : null;
+    }
+    function gdBackend() {
+      let id = null, ver = null, map = {}, dirty = false, extra = [];
+      const q = encodeURIComponent("name='" + GD_FILE + "' and trashed=false");
+      return {
+        async list() {
+          const j = await gdReq('/drive/v3/files?spaces=appDataFolder&q=' + q + '&orderBy=modifiedTime%20desc&pageSize=10&fields=' + encodeURIComponent('files(id,version,modifiedTime)'));
+          const files = (j && j.files) || [];
+          for (let i = files.length - 1; i >= 0; i--) {
+            const t = await gdReq('/drive/v3/files/' + encodeURIComponent(files[i].id) + '?alt=media', { raw: true });
+            let d = {}; try { d = t ? JSON.parse(t) : {}; } catch (_) { d = {}; }
+            Object.assign(map, (d && d.r) || {});
+          }
+          if (files.length) { id = files[0].id; ver = files[0].version; extra = files.slice(1).map(f => f.id); if (extra.length) dirty = true; }
+          const o = {}; Object.keys(map).forEach(k => { if (Array.isArray(map[k])) o[k] = map[k][0]; }); return o;
+        },
+        async fetch(keys) { const o = {}; keys.forEach(k => { if (map[k]) o[k] = map[k][1]; }); return o; },
+        async put(rows) { rows.forEach(x => { map[x.kind + ':' + x.rid] = [x.h, x.payload]; }); if (rows.length) dirty = true; },
+        async del(kind, rid) { delete map[kind + ':' + rid]; dirty = true; },
+        async commit() {
+          if (!dirty) return true;
+          const data = JSON.stringify({ app: 'rangelab', v: 1, t: Date.now(), r: map });
+          if (id) {
+            const j = await gdReq('/drive/v3/files/' + encodeURIComponent(id) + '?fields=version');
+            if (ver != null && j && j.version != null && String(j.version) !== String(ver)) return false;
+            await gdReq('/upload/drive/v3/files/' + encodeURIComponent(id) + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: data });
+          } else {
+            const b = 'rlb' + Date.now().toString(36);
+            const body = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name: GD_FILE, parents: ['appDataFolder'], mimeType: 'application/json' }) + '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + data + '\r\n--' + b + '--';
+            await gdReq('/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+          }
+          for (const x of extra) { try { await gdReq('/drive/v3/files/' + encodeURIComponent(x), { method: 'DELETE' }); } catch (_) {} }
+          return true;
+        }
+      };
+    }
+    function syBackend(c) { return c.mode === 'gdrive' ? gdBackend() : sbBackend(c); }
+    async function gdFinish(ret) {
+      let pend = null; try { pend = JSON.parse(cgGet(GD_PEND) || 'null'); } catch (_) {}
+      cgSet(GD_PEND, '');
+      const silent = !!(pend && pend.silent);
+      if (!pend || !ret.state || pend.state !== ret.state) { SY.msg = '⚠️ La respuesta de Google no corresponde a esta app. Vuelve a pulsar «Conectar con Google Drive».'; return; }
+      if (ret.error || !ret.token) { SY.msg = ret.error === 'access_denied' ? '⚠️ No se dio permiso a Range Lab en Google.' : '🔌 Pulsa «Reconectar con Google» para seguir sincronizando.'; return; }
+      try { sessionStorage.removeItem(GD_SILENT); } catch (_) {}
+      const c = syCfg(); c.mode = 'gdrive'; c.access = ret.token; c.exp = Date.now() + Math.max(60, (ret.exp || 3600) - 120) * 1000; sySetCfg(c);
+      try {
+        const a = await gdReq('/drive/v3/about?fields=' + encodeURIComponent('user(emailAddress,permissionId)'));
+        const u = (a && a.user) || {}; if (!u.permissionId) throw new Error('Google no devolvió tu cuenta.');
+        const c2 = syCfg(), uid = 'g:' + u.permissionId;
+        if (c2.uid && c2.uid !== uid) { cgSet(SY_BASE, ''); SY.key = null; delete c2.pass; c2.remember = false; SY.pass = ''; }
+        c2.uid = uid; c2.email = u.emailAddress || c2.email || ''; sySetCfg(c2);
+        SY.msg = silent ? '' : (SY.pass ? 'Conectado con Google Drive.' : 'Conectado con Google Drive. Ahora escribe tu frase secreta y pulsa «Sincronizar ahora».');
+        if (SY.pass) { for (let i = 0; i < 60 && !db; i++) await new Promise(r => setTimeout(r, 250)); await syncNow(true); }
+      } catch (e) { SY.msg = '⚠️ ' + (e.message || 'No se pudo conectar con Google Drive.'); }
+      try { cgRender(); } catch (_) {}
+    }
+
     /* ---- fusión ---- */
     function syEq(a, b) { return syCanon(a) === syCanon(b); }
     function syMergeById(B, L, R) {
@@ -4936,11 +5037,13 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
       SY.busy = true; SY.msg = 'Sincronizando…'; if (!silent) cgRender();
       let stat = { up: 0, down: 0, del: 0, conf: 0 };
       try {
-        if (!c.uid) throw new Error('Vuelve a entrar con tu email.');
+        if (!c.uid) throw c.mode === 'gdrive' ? gdAuthErr() : new Error('Vuelve a entrar con tu email.');
+        if (c.mode === 'gdrive' && gdExpired(c)) throw gdAuthErr();
+        const be = syBackend(c);
         // Comprobación de la frase secreta
-        const remote = await syListRemote();
-        if (remote['chk:chk']) { const p = await syFetchPayloads(['chk:chk']); await syDecrypt(p['chk:chk'], c.uid); }
-        else { await syReq('/rest/v1/rl_records?on_conflict=user_id,kind,rid', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ user_id: c.uid, kind: 'chk', rid: 'chk', h: 'chk', payload: await syEncrypt({ ok: 1 }, c.uid) }]) }); }
+        const remote = await be.list();
+        if (remote['chk:chk']) { const p = await be.fetch(['chk:chk']); await syDecrypt(p['chk:chk'], c.uid); }
+        else { await be.put([{ kind: 'chk', rid: 'chk', h: 'chk', payload: await syEncrypt({ ok: 1 }, c.uid) }]); }
         delete remote['chk:chk'];
         const base = syBase(), loc = {}, hl = {};
         const add = async (key, val) => { loc[key] = val; hl[key] = await syHash(val); };
@@ -4957,7 +5060,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
           else if (!l && r) { if (b && b === r) delRemote.push(k); else pull.push(k); }
           else if (b === l) pull.push(k); else if (b === r) push.push(k); else conflict.push(k);
         });
-        const need = [...pull, ...conflict], payloads = need.length ? await syFetchPayloads(need) : {}, remoteObj = {};
+        const need = [...pull, ...conflict], payloads = need.length ? await be.fetch(need) : {}, remoteObj = {};
         const bad = new Set();
         for (const k of need) { if (payloads[k] == null) throw new Error('Falta un registro en el servidor. Vuelve a intentarlo.'); try { remoteObj[k] = await syDecrypt(payloads[k], c.uid); } catch (err) { if (err && err.bad) bad.add(k); else throw err; } }
         [pull, conflict].forEach(arr => { for (let i = arr.length - 1; i >= 0; i--) if (bad.has(arr[i])) arr.splice(i, 1); });
@@ -4985,18 +5088,21 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
         delLocal.forEach(k => { const j = k.indexOf(':'), kind = k.slice(0, j), id = k.slice(j + 1); if (kind === 'log') db.logs = db.logs.filter(x => x.id !== id); else if (kind === 'gun') db.guns = db.guns.filter(x => x.id !== id); else if (SY_COL[kind]) db[SY_COL[kind]] = db[SY_COL[kind]].filter(x => x.id !== id); stat.del++; });
         // subir
         const rows = [];
-        for (const k of Object.keys(pushObj)) { const j = k.indexOf(':'); rows.push({ user_id: c.uid, kind: k.slice(0, j), rid: k.slice(j + 1), h: await syHash(pushObj[k]), payload: await syEncrypt(pushObj[k], c.uid) }); }
-        for (let i = 0; i < rows.length; i += 4) await syReq('/rest/v1/rl_records?on_conflict=user_id,kind,rid', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 4)) });
+        for (const k of Object.keys(pushObj)) { const j = k.indexOf(':'); rows.push({ kind: k.slice(0, j), rid: k.slice(j + 1), h: await syHash(pushObj[k]), payload: await syEncrypt(pushObj[k], c.uid) }); }
+        await be.put(rows);
         stat.up = rows.length - stat.conf;
-        for (const k of delRemote) { const j = k.indexOf(':'); await syReq('/rest/v1/rl_records?kind=eq.' + encodeURIComponent(k.slice(0, j)) + '&rid=eq.' + encodeURIComponent(k.slice(j + 1)), { method: 'DELETE' }); stat.del++; }
+        for (const k of delRemote) { const j = k.indexOf(':'); await be.del(k.slice(0, j), k.slice(j + 1)); stat.del++; }
+        const committed = await be.commit();
         // nueva base = estado final local
         nb.h = {}; nb.guns = {}; nb.meta = null;
-        const fin = {}; db.logs.forEach(l => { fin['log:' + l.id] = l; }); db.guns.forEach(g => { fin['gun:' + g.id] = syStripGun(g); nb.guns[g.id] = syStripGun(g); }); db.docs.forEach(x => { fin['doc:' + x.id] = x; }); db.ammoStock.forEach(x => { fin['stock:' + x.id] = x; }); db.comps.forEach(x => { fin['comp:' + x.id] = x; }); Object.keys(SY_COL).forEach(kind => { if (kind === 'doc' || kind === 'stock' || kind === 'comp') return; (db[SY_COL[kind]] || []).forEach(x => { fin[kind + ':' + x.id] = x; }); }); fin['meta:all'] = syCollectMeta(); fin['meta:all'] = syCollectMeta();
+        const fin = {}; db.logs.forEach(l => { fin['log:' + l.id] = l; }); db.guns.forEach(g => { fin['gun:' + g.id] = syStripGun(g); nb.guns[g.id] = syStripGun(g); }); db.docs.forEach(x => { fin['doc:' + x.id] = x; }); db.ammoStock.forEach(x => { fin['stock:' + x.id] = x; }); db.comps.forEach(x => { fin['comp:' + x.id] = x; }); Object.keys(SY_COL).forEach(kind => { if (kind === 'doc' || kind === 'stock' || kind === 'comp') return; (db[SY_COL[kind]] || []).forEach(x => { fin[kind + ':' + x.id] = x; }); }); fin['meta:all'] = syCollectMeta();
         for (const k of Object.keys(fin)) nb.h[k] = await syHash(fin[k]);
         // Solo guardamos la base si el servidor tiene exactamente esos hashes (los de este estado).
         await saveDB();
+        if (!committed) { SY.retry = (SY.retry || 0) + 1; if (SY.retry > 4) { SY.retry = 0; throw new Error('Otro dispositivo está sincronizando a la vez. Vuelve a intentarlo en un momento.'); } SY.again = true; SY.msg = 'Otro dispositivo acaba de sincronizar; repitiendo…'; SY.busy = false; cgRender(); clearTimeout(SY.timer); SY.timer = setTimeout(() => { SY.again = false; syncNow(true); }, 1500); return; }
+        SY.retry = 0;
         cgSet(SY_BASE, JSON.stringify(nb));
-        c.last = Date.now(); sySetCfg(c);
+        const c3 = syCfg(); c3.last = Date.now(); sySetCfg(c3);
         SY.msg = `✅ Sincronizado: ${stat.up} subidos, ${stat.down} bajados${stat.conf ? ', ' + stat.conf + ' fusionados' : ''}${stat.del ? ', ' + stat.del + ' borrados' : ''}${stat.bad ? '. ⚠️ ' + stat.bad + ' registro(s) del servidor ilegibles, omitidos' : ''}.`;
         if (stat.down || stat.conf || stat.del) { try { refreshHeaderAlert(); } catch (_) {} CG.d = cgNewDraft(CG.d); }
       } catch (e) {
@@ -5011,6 +5117,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     function cgSyncSoon() {
       const c = syCfg(); if (!c.access || SY.busy) return;
       if (!SY.pass || !navigator.onLine) return;
+      if (c.mode === 'gdrive' && gdExpired(c)) return;
       clearTimeout(SY.timer); SY.timer = setTimeout(() => syncNow(true), 4000);
     }
     async function syAction(a) {
@@ -5036,6 +5143,16 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
           if (!SY.pass) throw new Error('Escribe tu frase secreta.');
           c.remember = !!SY.f['sy-rem']; if (c.remember) c.pass = SY.pass; else delete c.pass; sySetCfg(c);
           await syncNow(); return;
+        } else if (a === 'sy-gd') {
+          if (c.mode !== 'gdrive') { const keep = { mode: 'gdrive', gcid: c.gcid }; sySetCfg(keep); cgSet(SY_BASE, ''); SY.key = null; }
+          SY.msg = 'Abriendo Google…'; cgRender(); gdAuth(false); return;
+        } else if (a === 'sy-gcid') {
+          const id = String(v('sy-gcid')).trim(); if (id && !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id)) throw new Error('El ID de cliente termina en .apps.googleusercontent.com');
+          c.gcid = id; sySetCfg(c); SY.msg = id ? 'ID de cliente guardado.' : 'ID de cliente borrado.';
+        } else if (a === 'sy-sb') {
+          SY.f['sy-adv'] = true; SY.msg = '';
+        } else if (a === 'sy-out' && c.mode === 'gdrive') {
+          sySetCfg({ gcid: c.gcid }); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.msg = 'Google Drive desconectado en este dispositivo. Tus datos locales siguen aquí.';
         } else if (a === 'sy-out') {
           const keep = { url: c.url, key: c.key, email: c.email }; sySetCfg(keep); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.msg = 'Sesión cerrada en este dispositivo. Tus datos locales siguen aquí.';
         } else if (a === 'sy-copysql') {
@@ -5043,7 +5160,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
         } else if (a === 'sy-copytok') {
           SY.msg = (await rlCopyText('Tu código de Range Lab: {{ .Token }}')) ? '📋 Copiado. Pégalo en las plantillas de email de Supabase.' : 'No se pudo copiar: escribe {{ .Token }} a mano.';
         } else if (a === 'sy-reset') {
-          sySetCfg({}); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.f = {}; SY.msg = 'Configuración borrada.';
+          sySetCfg({ gcid: c.gcid }); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.f = {}; SY.msg = 'Configuración borrada.';
         }
       } catch (e) { SY.msg = '⚠️ ' + e.message; }
       cgRender();
@@ -5051,13 +5168,26 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     function cgSyncHtml() {
       const c = syCfg(), inp = (id, label, ph, type, val) => `<div><label class="cg-lbl" for="${id}">${label}</label><input type="${type || 'text'}" id="${id}" value="${esc(SY.f[id] != null ? SY.f[id] : (val || ''))}" placeholder="${esc(ph || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
       let body;
-      if (!c.url || !c.key) body = `<div class="cg-hint" style="color:var(--text-main);line-height:1.5"><b>Sincroniza tus datos entre móvil, iPad y PC.</b> Usa tu propia «nube» gratuita en Supabase. Todo viaja <b>cifrado con una frase secreta</b> que solo sabes tú. Se configura una sola vez (unos 10 minutos):
+      const gid = gdClientId(), gdOk = !!gid && gdCanRun();
+      const gdAdv = `<details style="margin-top:6px"><summary class="cg-hint" style="cursor:pointer">Ajuste técnico: ID de cliente de Google</summary>${inp('sy-gcid', 'ID de cliente (termina en .apps.googleusercontent.com)', '1234-abc.apps.googleusercontent.com', 'text', c.gcid || '')}<button type="button" class="cg-btn sm" data-cg="sy-gcid">Guardar ID</button></details>`;
+      const passHtml = `${SY.pass ? '<p class="cg-hint">Frase secreta activa en esta sesión.</p>' : inp('sy-pass', 'Frase secreta (cifra tus datos; la misma en todos tus dispositivos; no se puede recuperar)', 'Mínimo 8 caracteres', 'password')}
+        ${SY.pass ? '' : `<label class="cg-chip ${SY.f['sy-rem'] || c.remember ? 'on' : ''}" style="align-self:flex-start"><input type="checkbox" id="sy-rem" ${SY.f['sy-rem'] || c.remember ? 'checked' : ''}> Recordar en este dispositivo (sincroniza solo)</label>`}
+        <button type="button" class="cg-btn main" data-cg="sy-now" ${SY.busy ? 'disabled' : ''}>${SY.busy ? 'Sincronizando…' : '🔄 Sincronizar ahora'}</button>`;
+      if (c.mode === 'gdrive') {
+        if (gdExpired(c)) body = `<p class="cg-hint">Google Drive${c.email ? ' · <b>' + esc(c.email) + '</b>' : ''}${c.last ? ' · última sincronización ' + esc(new Date(c.last).toLocaleString('es-ES')) : ''}</p><button type="button" class="cg-btn main" data-cg="sy-gd" ${gdOk ? '' : 'disabled'}>☁️ ${c.uid ? 'Reconectar con Google' : 'Conectar con Google Drive'}</button><button type="button" class="cg-btn sm ghost" data-cg="sy-reset">Cambiar de método</button>${gdAdv}`;
+        else body = `<p class="cg-hint">Conectado a <b>Google Drive</b>${c.email ? ' como <b>' + esc(c.email) + '</b>' : ''}${c.last ? ' · última sincronización ' + esc(new Date(c.last).toLocaleString('es-ES')) : ''}</p>${passHtml}<button type="button" class="cg-btn sm ghost" data-cg="sy-out">Desconectar Google Drive en este dispositivo</button>`;
+      } else if (!c.url && !c.key && !SY.f['sy-adv']) body = `<div class="cg-hint" style="color:var(--text-main);line-height:1.5"><b>Sincroniza tus datos entre móvil, iPad y PC con tu Google Drive.</b> No hace falta crear ninguna cuenta nueva: entra con tu cuenta de Google y elige una <b>frase secreta</b>. Tus datos se guardan cifrados en una carpeta oculta de tu Drive que solo ve Range Lab.
+          <ol style="margin:6px 0;padding-left:20px"><li>Pulsa «Conectar con Google Drive» y elige tu cuenta.</li><li>Escribe tu frase secreta y pulsa «Sincronizar ahora».</li><li>En cada dispositivo, abre la app desde la web y haz lo mismo con la <b>misma cuenta y la misma frase</b>.</li></ol></div>
+          <button type="button" class="cg-btn main" data-cg="sy-gd" ${gdOk ? '' : 'disabled'}>☁️ Conectar con Google Drive</button>
+          ${!gid ? '<p class="cg-hint">⏳ La conexión con Google aún no está activada en esta versión de la app.</p>' : !gdCanRun() ? '<p class="cg-hint">Abre la app desde la web (popeglock.github.io/range-lab) para usar Google Drive.</p>' : ''}
+          <button type="button" class="cg-btn sm ghost" data-cg="sy-sb">Avanzado: usar mi propio servidor Supabase</button>${gdAdv}`;
+      else if (!c.url || !c.key) body = `<div class="cg-hint" style="color:var(--text-main);line-height:1.5"><b>Opción avanzada.</b> Usa tu propia «nube» gratuita en Supabase. Todo viaja <b>cifrado con una frase secreta</b> que solo sabes tú. Se configura una sola vez (unos 10 minutos):
           <ol style="margin:6px 0;padding-left:20px">
             <li>Entra en <b>supabase.com</b>, crea una cuenta gratis y un proyecto nuevo (región Europa). Apunta la contraseña de la base de datos, aunque Range Lab no la usa.</li>
             <li>En el proyecto, abre <b>SQL Editor</b>, pega este código y pulsa <b>Run</b>: <button type="button" class="cg-btn sm" data-cg="sy-copysql">📋 Copiar el código SQL</button><details><summary style="cursor:pointer">Ver el código</summary><textarea readonly rows="6" style="width:100%;font-size:11px">${esc(SY_SQL)}</textarea></details></li>
             <li>En <b>Authentication › Emails</b>, en las plantillas <b>«Confirm signup»</b> y <b>«Magic Link»</b>, añade una línea con <code>{{ .Token }}</code> y guarda. Así te llegará un código de 6 cifras. <button type="button" class="cg-btn sm" data-cg="sy-copytok">📋 Copiar la línea</button></li>
             <li>En <b>Project Settings › API</b> (o «Data API» / «API Keys»), copia la <b>URL del proyecto</b> y la clave <b>publishable</b> (o «anon public») y pégalas aquí abajo.</li>
-          </ol>En tus otros dispositivos solo tendrás que hacer el paso 4, entrar con el mismo email y poner la misma frase secreta.</div>${inp('sy-url', 'URL del proyecto', 'https://xxxx.supabase.co')}${inp('sy-key', 'Clave pública (anon / publishable)', 'eyJ…')}<button type="button" class="cg-btn" data-cg="sy-conf">Guardar</button>`;
+          </ol>En tus otros dispositivos solo tendrás que hacer el paso 4, entrar con el mismo email y poner la misma frase secreta.</div>${inp('sy-url', 'URL del proyecto', 'https://xxxx.supabase.co')}${inp('sy-key', 'Clave pública (anon / publishable)', 'eyJ…')}<button type="button" class="cg-btn" data-cg="sy-conf">Guardar</button><button type="button" class="cg-btn sm ghost" data-cg="sy-reset">Volver a Google Drive</button>`;
       else if (!c.access) body = `${inp('sy-email', 'Tu email', 'tu@email.com', 'email', c.email)}<button type="button" class="cg-btn" data-cg="sy-code">Enviarme el código</button>${c.sent ? `${inp('sy-otp', 'Código recibido', '123456')}<button type="button" class="cg-btn main" data-cg="sy-login">Entrar</button>` : ''}<button type="button" class="cg-btn sm ghost" data-cg="sy-reset">Cambiar proyecto</button>`;
       else body = `<p class="cg-hint">Conectado como <b>${esc(c.email || '')}</b>${c.last ? ' · última sincronización ' + esc(new Date(c.last).toLocaleString('es-ES')) : ''}</p>
         ${SY.pass ? '<p class="cg-hint">Frase secreta activa en esta sesión.</p>' : inp('sy-pass', 'Frase secreta (cifra tus datos; no se puede recuperar)', 'Mínimo 8 caracteres', 'password')}
@@ -5069,7 +5199,20 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     function sySetInput(t) { if (!t.id || !t.id.startsWith('sy-')) return false; SY.f[t.id] = t.type === 'checkbox' ? t.checked : t.value; return true; }
     function syBoot() {
       const c = syCfg(); if (c.remember && c.pass) SY.pass = c.pass;
-      if (c.access && SY.pass) setTimeout(() => syncNow(true), 1800);
+      if (GD_RET) {
+        const ret = GD_RET; GD_RET = null;
+        let pend = null; try { pend = JSON.parse(cgGet(GD_PEND) || 'null'); } catch (_) {}
+        if (!(pend && pend.silent)) setTimeout(() => {
+          try { rlEmptyClosed = true; rlEmptyHide(); } catch (_) {}
+          try { const o = cgOpenSt(); o['x:sync'] = 1; cgSet(CG_OPEN_KEY, JSON.stringify(o)); } catch (_) {}
+          try { if (CG_MODE === 'normal') openTab('mas'); else { CG.tab = 'mas'; cgRender(); } } catch (_) {}
+          setTimeout(() => { const e = document.querySelector('.cg-sync'); if (e && e.offsetParent) e.scrollIntoView({ block: 'start' }); }, 300);
+        }, 700);
+        gdFinish(ret);
+      } else if (c.mode === 'gdrive' && c.uid && gdExpired(c) && SY.pass && navigator.onLine && gdClientId() && gdCanRun()) {
+        let tried = ''; try { tried = sessionStorage.getItem(GD_SILENT) || ''; } catch (_) {}
+        if (!tried) { try { sessionStorage.setItem(GD_SILENT, '1'); } catch (_) {} setTimeout(() => { try { gdAuth(true); } catch (_) {} }, 400); }
+      } else if (c.access && SY.pass) setTimeout(() => syncNow(true), 1800);
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cgSyncSoon(); });
       window.addEventListener('online', cgSyncSoon);
     }
@@ -5079,8 +5222,13 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
        Para añadir novedades en el futuro: sube APP_VERSION y añade una entrada
        al principio de CG_NEWS. Si cambia el formato de los datos, sube también APP_SCHEMA.
        ===================================================================== */
-    const APP_VERSION = 'V1.12.2', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
+    const APP_VERSION = 'V1.13', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
     const CG_NEWS = [
+      { v: 'V1.13', date: '20 dic 2026', items: [
+        'Sincroniza con tu Google Drive: sin crear cuentas nuevas. Entra con tu Google, pon tu frase secreta y listo (Más › Sincronizar dispositivos).',
+        'Los datos viajan cifrados y se guardan en una carpeta oculta de tu Drive que solo usa Range Lab.',
+        'Supabase sigue disponible como opción avanzada.'
+      ] },
       { v: 'V1.12.2', date: '20 dic 2026', items: [
         '🔄 Sincronizar dispositivos: guía paso a paso dentro de la app (Más › Sincronizar dispositivos), con el código listo para copiar.',
         '🛠️ Arreglado: al sincronizar, una sesión en seco, un ejercicio o un ACE VR borrado podía volver a aparecer.',
