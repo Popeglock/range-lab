@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u9XqirztHsQUaB6u9xIwZ7oT0SMZr07MzPwl20NoUD4=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y3AlMvZBIRAwNW2+jguiQEa55qVdCKlg9Q9ID8t0UYg=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -891,7 +891,7 @@
         <div class="brand-icon">RL</div>
         <div>
           <div style="font-weight: 900; font-size: 17px; letter-spacing: 0.06em;">Range Lab<span class="cg-lite-badge" id="cg-mode-badge">LITE</span></div>
-          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.12.1 · motor 1.9.2</div>
+          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.12.2 · motor 1.9.2</div>
         </div>
       </div>
 
@@ -4189,7 +4189,6 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         <div class="cg-card"><h3>Últimas tiradas</h3>${items ? '<div class="cg-list">' + items + '</div>' : '<div class="cg-empty">Aún no hay tiradas. Apunta la primera en la pestaña Nueva.</div>'}
         ${rlNumTiradas(logs) > 40 ? '<p class="cg-hint">Se muestran las 40 últimas. El resto está en el modo Normal › Historial.</p>' : '<p class="cg-hint">Para editar o borrar una tirada, usa el modo Normal › Historial.</p>'}</div>
         <div class="cg-card"><h3>Ajustes de Lite</h3><label class="cg-lbl">Color del modo Lite</label>${cgSwatchesHtml()}</div>
-        <div class="cg-card"><h3>Sincronizar dispositivos</h3>${cgSyncHtml()}</div>
         <div class="cg-card"><h3>Importar</h3>${cgImportHtml()}</div>`;
     }
 
@@ -4795,6 +4794,25 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
        Fusión de tres vías: solo se suben y bajan los registros que cambian.
        ===================================================================== */
     const SY_KEY = 'clauGPT_sync_v1', SY_BASE = 'clauGPT_syncbase_v1';
+    const SY_SQL = `-- Range Lab · tabla para sincronizar (los datos van cifrados con tu frase secreta)
+create table if not exists public.rl_records (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind text not null,
+  rid text not null,
+  h text not null,
+  payload text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, kind, rid)
+);
+alter table public.rl_records enable row level security;
+drop policy if exists "rl_select" on public.rl_records;
+drop policy if exists "rl_insert" on public.rl_records;
+drop policy if exists "rl_update" on public.rl_records;
+drop policy if exists "rl_delete" on public.rl_records;
+create policy "rl_select" on public.rl_records for select using (auth.uid() = user_id);
+create policy "rl_insert" on public.rl_records for insert with check (auth.uid() = user_id);
+create policy "rl_update" on public.rl_records for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "rl_delete" on public.rl_records for delete using (auth.uid() = user_id);`;
     const SY = { f: {}, msg: '', busy: false, pass: '', key: null, keyUid: '', timer: null, again: false };
     const syEnc = new TextEncoder(), syDec = new TextDecoder();
 
@@ -4973,7 +4991,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         for (const k of delRemote) { const j = k.indexOf(':'); await syReq('/rest/v1/rl_records?kind=eq.' + encodeURIComponent(k.slice(0, j)) + '&rid=eq.' + encodeURIComponent(k.slice(j + 1)), { method: 'DELETE' }); stat.del++; }
         // nueva base = estado final local
         nb.h = {}; nb.guns = {}; nb.meta = null;
-        const fin = {}; db.logs.forEach(l => { fin['log:' + l.id] = l; }); db.guns.forEach(g => { fin['gun:' + g.id] = syStripGun(g); nb.guns[g.id] = syStripGun(g); }); db.docs.forEach(x => { fin['doc:' + x.id] = x; }); db.ammoStock.forEach(x => { fin['stock:' + x.id] = x; }); db.comps.forEach(x => { fin['comp:' + x.id] = x; }); fin['meta:all'] = syCollectMeta();
+        const fin = {}; db.logs.forEach(l => { fin['log:' + l.id] = l; }); db.guns.forEach(g => { fin['gun:' + g.id] = syStripGun(g); nb.guns[g.id] = syStripGun(g); }); db.docs.forEach(x => { fin['doc:' + x.id] = x; }); db.ammoStock.forEach(x => { fin['stock:' + x.id] = x; }); db.comps.forEach(x => { fin['comp:' + x.id] = x; }); Object.keys(SY_COL).forEach(kind => { if (kind === 'doc' || kind === 'stock' || kind === 'comp') return; (db[SY_COL[kind]] || []).forEach(x => { fin[kind + ':' + x.id] = x; }); }); fin['meta:all'] = syCollectMeta(); fin['meta:all'] = syCollectMeta();
         for (const k of Object.keys(fin)) nb.h[k] = await syHash(fin[k]);
         // Solo guardamos la base si el servidor tiene exactamente esos hashes (los de este estado).
         await saveDB();
@@ -5020,6 +5038,10 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
           await syncNow(); return;
         } else if (a === 'sy-out') {
           const keep = { url: c.url, key: c.key, email: c.email }; sySetCfg(keep); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.msg = 'Sesión cerrada en este dispositivo. Tus datos locales siguen aquí.';
+        } else if (a === 'sy-copysql') {
+          SY.msg = (await rlCopyText(SY_SQL)) ? '📋 Código SQL copiado. Pégalo en Supabase › SQL Editor y pulsa Run.' : 'No se pudo copiar: abre «Ver el código» y cópialo a mano.';
+        } else if (a === 'sy-copytok') {
+          SY.msg = (await rlCopyText('Tu código de Range Lab: {{ .Token }}')) ? '📋 Copiado. Pégalo en las plantillas de email de Supabase.' : 'No se pudo copiar: escribe {{ .Token }} a mano.';
         } else if (a === 'sy-reset') {
           sySetCfg({}); SY.pass = ''; SY.key = null; cgSet(SY_BASE, ''); SY.f = {}; SY.msg = 'Configuración borrada.';
         }
@@ -5029,7 +5051,13 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
     function cgSyncHtml() {
       const c = syCfg(), inp = (id, label, ph, type, val) => `<div><label class="cg-lbl" for="${id}">${label}</label><input type="${type || 'text'}" id="${id}" value="${esc(SY.f[id] != null ? SY.f[id] : (val || ''))}" placeholder="${esc(ph || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>`;
       let body;
-      if (!c.url || !c.key) body = `<p class="cg-hint">Para sincronizar entre dispositivos necesitas un proyecto gratuito en Supabase. Los pasos están en el archivo Sincronizacion-Supabase.txt.</p>${inp('sy-url', 'URL del proyecto', 'https://xxxx.supabase.co')}${inp('sy-key', 'Clave pública (anon / publishable)', 'eyJ…')}<button type="button" class="cg-btn" data-cg="sy-conf">Guardar</button>`;
+      if (!c.url || !c.key) body = `<div class="cg-hint" style="color:var(--text-main);line-height:1.5"><b>Sincroniza tus datos entre móvil, iPad y PC.</b> Usa tu propia «nube» gratuita en Supabase. Todo viaja <b>cifrado con una frase secreta</b> que solo sabes tú. Se configura una sola vez (unos 10 minutos):
+          <ol style="margin:6px 0;padding-left:20px">
+            <li>Entra en <b>supabase.com</b>, crea una cuenta gratis y un proyecto nuevo (región Europa). Apunta la contraseña de la base de datos, aunque Range Lab no la usa.</li>
+            <li>En el proyecto, abre <b>SQL Editor</b>, pega este código y pulsa <b>Run</b>: <button type="button" class="cg-btn sm" data-cg="sy-copysql">📋 Copiar el código SQL</button><details><summary style="cursor:pointer">Ver el código</summary><textarea readonly rows="6" style="width:100%;font-size:11px">${esc(SY_SQL)}</textarea></details></li>
+            <li>En <b>Authentication › Emails</b>, en las plantillas <b>«Confirm signup»</b> y <b>«Magic Link»</b>, añade una línea con <code>{{ .Token }}</code> y guarda. Así te llegará un código de 6 cifras. <button type="button" class="cg-btn sm" data-cg="sy-copytok">📋 Copiar la línea</button></li>
+            <li>En <b>Project Settings › API</b> (o «Data API» / «API Keys»), copia la <b>URL del proyecto</b> y la clave <b>publishable</b> (o «anon public») y pégalas aquí abajo.</li>
+          </ol>En tus otros dispositivos solo tendrás que hacer el paso 4, entrar con el mismo email y poner la misma frase secreta.</div>${inp('sy-url', 'URL del proyecto', 'https://xxxx.supabase.co')}${inp('sy-key', 'Clave pública (anon / publishable)', 'eyJ…')}<button type="button" class="cg-btn" data-cg="sy-conf">Guardar</button>`;
       else if (!c.access) body = `${inp('sy-email', 'Tu email', 'tu@email.com', 'email', c.email)}<button type="button" class="cg-btn" data-cg="sy-code">Enviarme el código</button>${c.sent ? `${inp('sy-otp', 'Código recibido', '123456')}<button type="button" class="cg-btn main" data-cg="sy-login">Entrar</button>` : ''}<button type="button" class="cg-btn sm ghost" data-cg="sy-reset">Cambiar proyecto</button>`;
       else body = `<p class="cg-hint">Conectado como <b>${esc(c.email || '')}</b>${c.last ? ' · última sincronización ' + esc(new Date(c.last).toLocaleString('es-ES')) : ''}</p>
         ${SY.pass ? '<p class="cg-hint">Frase secreta activa en esta sesión.</p>' : inp('sy-pass', 'Frase secreta (cifra tus datos; no se puede recuperar)', 'Mínimo 8 caracteres', 'password')}
@@ -5051,8 +5079,13 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
        Para añadir novedades en el futuro: sube APP_VERSION y añade una entrada
        al principio de CG_NEWS. Si cambia el formato de los datos, sube también APP_SCHEMA.
        ===================================================================== */
-    const APP_VERSION = 'V1.12.1', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
+    const APP_VERSION = 'V1.12.2', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
     const CG_NEWS = [
+      { v: 'V1.12.2', date: '20 dic 2026', items: [
+        '🔄 Sincronizar dispositivos: guía paso a paso dentro de la app (Más › Sincronizar dispositivos), con el código listo para copiar.',
+        '🛠️ Arreglado: al sincronizar, una sesión en seco, un ejercicio o un ACE VR borrado podía volver a aparecer.',
+        '♻️ En la bienvenida puedes restaurar tu copia pegando el texto, sin descargar ningún archivo.'
+      ] },
       { v: 'V1.12.1', date: '20 dic 2026', items: [
         '🌐 Range Lab ya tiene dirección web fija y se puede instalar como app (Añadir a pantalla de inicio). Funciona sin conexión.',
         '🔒 Tus datos se guardan solo en este dispositivo. Haz copias de seguridad desde Más.',
@@ -5067,7 +5100,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
       'Seguridad: la app solo puede conectarse a Supabase (sincronización) y a Open-Meteo (clima). Si cambias de servicio o editas el archivo a mano, hay que recalcular la política de seguridad con la herramienta actualizar_csp.py.',
       'Permisos: el micrófono (cronómetro) y la ubicación (clima) los pide el navegador al usarlos. La cámara no se usa directamente: las fotos de la diana se hacen con la cámara del móvil desde el selector de archivos.',
       'Los datos se guardan en este dispositivo. Haz copias JSON de vez en cuando (Normal › Opciones › Exportar copia) y guárdalas fuera del dispositivo.',
-      'Para llevar los datos a otro dispositivo, usa la copia JSON o la sincronización (Ajustes › Sincronizar dispositivos).',
+      'Para llevar los datos a otro dispositivo, usa la copia JSON o la sincronización (Más › Sincronizar dispositivos).',
       'Los totales de disparos de cada arma son contadores. Borrar una tirada no los devuelve atrás.'
     ] };
     const MANUAL = {
@@ -5319,7 +5352,9 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
     function exMasHtml() {
       exEnsure();
       const nd = exDocsAlert(), left = db.ammoStock.reduce((a, s) => a + (s.qtyLeft || 0), 0);
-      return `<div class="cg-card">${cgDetail('x:ana', '🤖 Asistente de reglas', rlAnalyzeHtml(), rlAnalyzeSummary())}</div>
+      const syc = syCfg(), sySum = syc.access ? (syc.last ? '✅ ' + new Date(syc.last).toLocaleDateString('es-ES') : 'conectado') : (syc.url ? 'sin entrar' : 'sin configurar');
+      return `<div class="cg-card">${cgDetail('x:sync', '🔄 Sincronizar dispositivos', `<div class="cg-sync-wrap">${cgSyncHtml()}</div>`, sySum)}</div>
+        <div class="cg-card">${cgDetail('x:ana', '🤖 Asistente de reglas', rlAnalyzeHtml(), rlAnalyzeSummary())}</div>
         <div class="cg-card">${cgDetail('x:diag', '🔧 Diagnóstico de interrupciones', rlDiagHtml(), rlDiagSummary())}</div>
         <div class="cg-card">${cgDetail('x:crono', '⏱ Cronómetro de tiro', tmHtml(), tmSummary())}</div>
         <div class="cg-card">${cgDetail('x:comp', '🏆 Competiciones', exCompsHtml(), db.comps.length ? db.comps.length + ' registradas' : '')}</div>
@@ -5768,7 +5803,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         <div><label class="cg-lbl">Color del modo Lite</label>${cgSwatchesHtml().replace(/<p class="cg-hint">.*?<\/p>/, '')}</div>
         <div class="cg-row">${cgColorHtml('claude')}${cgColorHtml('gemini')}</div>
         <div><label class="cg-lbl">Color de acento de las demás vistas</label>${cgPresetsHtml('data-cg="normacc"')}</div>
-        <div><label class="cg-lbl">Sincronizar dispositivos</label>${cgSyncHtml()}</div>
+        <div><label class="cg-lbl">Sincronizar dispositivos</label><p class="cg-hint" style="margin:0">Está en <b>Más › 🔄 Sincronizar dispositivos</b>.</p></div>
         <div><label class="cg-lbl">Importar datos</label>${cgImportHtml()}</div>
         <div><label class="cg-lbl">📜 Historial de versiones · ahora ${esc(APP_VERSION)}</label>
           <div class="stack" style="gap:6px">${CG_NEWS.map((n, i) => `<details${i === 0 ? ' open' : ''} style="border:1px solid var(--border,#8884);border-radius:8px;padding:6px 10px"><summary style="cursor:pointer;font-weight:600">${esc(n.v)} <span class="muted" style="font-weight:400;font-size:12px">· ${esc(n.date)}</span></summary><ul style="margin:6px 0 2px;padding-left:18px;font-size:13px">${n.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}</div>
@@ -6716,7 +6751,10 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         <p style="margin:6px 0">Todavía no hay armas ni tiradas <b>en este navegador</b>. Tus datos se guardan solo en este dispositivo: no se suben a ningún sitio.</p>
         <p style="margin:6px 0"><b>¿Ya usabas Range Lab en otro sitio</b> (un archivo, otro navegador)? Allí haz «Copia de seguridad» y restáurala aquí.</p>
         <div style="display:grid;gap:8px;margin-top:8px">
-          <button type="button" class="cg-btn main" data-rlempty="restore" style="min-height:48px">⬆️ Restaurar mi copia de seguridad</button>
+          <button type="button" class="cg-btn main" data-rlempty="restore" style="min-height:48px">⬆️ Restaurar mi copia (archivo)</button>
+          <div class="rl-rest" style="display:grid;gap:6px"><textarea class="rl-rest-txt" rows="2" placeholder="…o pega aquí el texto de la copia (en la app antigua: Copia de seguridad › 📋 Copiar la copia)" style="font-size:13px"></textarea>
+          <button type="button" class="cg-btn" data-rlrest="paste" style="min-height:44px">♻️ Restaurar el texto pegado</button></div>
+          <button type="button" class="cg-btn" data-rlempty="sync" style="min-height:48px">🔄 Ya sincronizo otro dispositivo: conectar este</button>
           <button type="button" class="cg-btn" data-rlempty="start" style="min-height:48px">🔫 Empezar desde cero: crear mi primera arma</button>
           <button type="button" class="cg-btn ghost" data-rlempty="close">Cerrar</button></div>`;
       document.body.appendChild(d);
@@ -6745,7 +6783,14 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
       const b = e.target.closest && e.target.closest('[data-rlempty]'); if (!b) return;
       const a = b.dataset.rlempty;
       if (a === 'close') { rlEmptyClosed = true; rlEmptyHide(); return; }
-      if (a === 'restore') { const f = document.getElementById('file-import-json'); if (f) f.click(); return; }
+      if (a === 'restore') { rlEmptyClosed = true; rlEmptyHide(); const f = document.getElementById('file-import-json'); if (f) f.click(); return; }
+      if (a === 'sync') {
+        rlEmptyClosed = true; rlEmptyHide();
+        try { const o = cgOpenSt(); o['x:sync'] = 1; cgSet(CG_OPEN_KEY, JSON.stringify(o)); } catch (_) {}
+        if (CG_MODE === 'normal') { try { openTab('mas'); } catch (_) {} } else { CG.tab = 'mas'; cgRender(); }
+        setTimeout(() => { const e = document.querySelector('.cg-sync'); if (e && e.offsetParent) e.scrollIntoView({ block: 'start' }); }, 300);
+        return;
+      }
       if (a === 'start') {
         rlEmptyClosed = true; rlEmptyHide();
         const m = document.getElementById('cg-mode'); if (m && m.value !== 'normal') { m.value = 'normal'; m.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -6871,6 +6916,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
     }
     // Restaurar desde archivo o texto pegado: usa el mismo validador del modo Normal.
     function rlRestoreFeed(file) {
+      try { rlEmptyClosed = true; rlEmptyHide(); } catch (_) {}
       const inp = document.getElementById('file-import-json'); if (!inp) { notify('No encuentro el restaurador.', 'err'); return; }
       try { const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); }
       catch (_) { notify('Este navegador no deja pasar el archivo. Usa Normal › Opciones › Validar e importar.', 'err'); }
