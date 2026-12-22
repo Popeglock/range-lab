@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tdZXOVrJEZtjUlnqGTJU15jaeTqAQ/Z1do/RypF7cZ0=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://www.googleapis.com https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-y9i/9l+Mj4Xw0HtoftrhevajpLqEHJrxD2iROpS0BFY=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://www.googleapis.com https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -891,7 +891,7 @@
         <div class="brand-icon">RL</div>
         <div>
           <div style="font-weight: 900; font-size: 17px; letter-spacing: 0.06em;">Range Lab<span class="cg-lite-badge" id="cg-mode-badge">LITE</span></div>
-          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.13.1 · motor 1.9.2</div>
+          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.13.2 · programada con Claude Opus 5.5</div>
         </div>
       </div>
 
@@ -1506,16 +1506,13 @@
         <strong style="font-size: 15px;">Apariencia y personalización</strong>
         <p class="muted" style="margin:0;font-size:12px;">Elige una distribución, la densidad y una paleta. Cada paleta muestra una pequeña referencia de color en el propio desplegable.</p>
         <div class="grid-3">
-          <div><label class="lbl" for="layout-picker">Distribución</label><select id="layout-picker"><option value="classic">Clásica</option><option value="minimal">Minimalista</option><option value="linear">Lineal</option><option value="grid">Cuadrícula automática</option><option value="grid2">Cuadrícula de 2</option><option value="grid3">Cuadrícula de 3</option><option value="stacked">Vertical (1 columna)</option><option value="masonry">Mosaico vertical</option><option value="compact">Lista compacta</option><option value="wide">Tarjetas amplias</option><option value="claude">🔷 Claude</option><option value="gemini">✨ Gemini</option></select></div>
+          <div><label class="lbl" for="layout-picker">Distribución</label><select id="layout-picker"><option value="classic">Clásica</option><option value="minimal">Minimalista</option><option value="linear">Lineal</option><option value="grid">Cuadrícula automática</option><option value="grid2">Cuadrícula de 2</option><option value="grid3">Cuadrícula de 3</option><option value="stacked">Vertical (1 columna)</option><option value="masonry">Mosaico vertical</option><option value="compact">Lista compacta</option><option value="wide">Tarjetas amplias</option><option value="claude">🔷 Panel limpio</option><option value="gemini">✨ Tarjetas de color</option></select></div>
           <div><label class="lbl" for="density-picker">Densidad</label><select id="density-picker"><option value="normal">Normal</option><option value="compact">Compacta</option><option value="comfortable">Espaciosa</option></select></div>
           <div><label class="lbl" for="skin-picker">Paleta de color</label><select id="skin-picker">
             <option value="yellow">🟨 Negro / amarillo</option><option value="orange">🟧 Negro / naranja</option><option value="fuchsia">🩷 Negro / fucsia</option><option value="violet">🟪 Morado / violeta</option><option value="police">🟦 Azul policial</option><option value="olive">🟩 Verde oliva</option><option value="woodland">🟫 Boscoso</option><option value="multicam">🟤 Multi-terreno</option><option value="nightcamo">🟢 Camuflaje nocturno</option><option value="digital">🟦 Pixelado digital</option><option value="pixelwoodland">🟩 Pixel boscoso</option><option value="nightdigital">🔷 Pixel nocturno</option><option value="desert">🟨 Desierto</option><option value="urban">⬜ Urbano gris</option>
           </select></div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-input);border:1px solid var(--border);border-radius:13px;padding:8px 12px;">
-          <label class="lbl" for="accent-picker" style="margin:0;">Color de acento personalizado</label>
-          <input type="color" id="accent-picker" value="#facc15" aria-label="Elegir color de acento" style="border:0;background:transparent;min-height:38px;padding:2px;" />
-        </div>
+        <div><label class="lbl">🎨 Color de la app (todos los modos)</label><div id="rl-appcolor"></div><input type="color" id="accent-picker" value="#facc15" hidden aria-hidden="true" tabindex="-1" /></div>
         <div class="muted" style="font-size:11px;">Las paletas de camuflaje son patrones decorativos abstractos. La legibilidad y el contraste tienen prioridad.</div>
       </div>
 
@@ -3631,12 +3628,7 @@
         catch (err) { notify(`No se pudo guardar el modo de pantalla: ${err.message}`, 'err'); }
       });
 
-      document.getElementById('accent-picker').addEventListener('change', async e => {
-        const previous = db.accent;
-        db.accent = e.target.value;
-        try { cgPrefsSave(); applyTheme(); }
-        catch (err) { db.accent = previous; applyTheme(); notify(`No se pudo guardar el color: ${err.message}`, 'err'); }
-      });
+      document.getElementById('accent-picker').addEventListener('change', e => rlSetAppColor('custom', e.target.value));
       document.getElementById('layout-picker').addEventListener('change', async e => {
         const allowed = ['classic','minimal','linear','grid','grid2','grid3','stacked','masonry','compact','wide','claude','gemini'];
         db.layout = allowed.includes(e.target.value) ? e.target.value : 'classic';
@@ -4194,7 +4186,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         <div class="cg-sum"><div><b>${rlNumTiradas(logs)}</b><span>tiradas</span></div><div><b>${total}</b><span>disparos</span></div><div><b>${rate}%</b><span>interrupciones</span></div></div></div>
         <div class="cg-card"><h3>Últimas tiradas</h3>${items ? '<div class="cg-list">' + items + '</div>' : '<div class="cg-empty">Aún no hay tiradas. Apunta la primera en la pestaña Nueva.</div>'}
         ${rlNumTiradas(logs) > 40 ? '<p class="cg-hint">Se muestran las 40 últimas. El resto está en el modo Normal › Historial.</p>' : '<p class="cg-hint">Para editar o borrar una tirada, usa el modo Normal › Historial.</p>'}</div>
-        <div class="cg-card"><h3>Ajustes de Lite</h3><label class="cg-lbl">Color del modo Lite</label>${cgSwatchesHtml()}</div>
+        <div class="cg-card"><h3>Ajustes de Lite</h3><label class="cg-lbl">🎨 Color de la app</label>${cgSwatchesHtml()}</div>
         <div class="cg-card"><h3>Importar</h3>${cgImportHtml()}</div>`;
     }
 
@@ -4336,14 +4328,21 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
       { id: 'rojo', name: 'Rojo apagado', hex: '#9b2c2c' },
       { id: 'carbon', name: 'Fibra de carbono', hex: '#9ca3af', pattern: true },
       { id: 'arena', name: 'Arena', hex: '#a8895c' },
-      { id: 'naranja', name: 'Naranja fuego', hex: '#EC5C1C' }
+      { id: 'naranja', name: 'Naranja fuego', hex: '#EC5C1C' },
+      { id: 'amarillo', name: 'Amarillo', hex: '#facc15' },
+      { id: 'azul', name: 'Azul', hex: '#2E86AB' },
+      { id: 'verde', name: 'Verde', hex: '#22c55e' },
+      { id: 'rojovivo', name: 'Rojo vivo', hex: '#ef4444' },
+      { id: 'violeta', name: 'Violeta', hex: '#8b5cf6' }
     ];
+    const RL_HEX = /^#[0-9a-fA-F]{6}$/;
     function cgLiteAccentId() {
       const id = db.cfg && db.cfg.liteAccent;
+      if (id === 'custom' && RL_HEX.test((db.cfg && db.cfg.liteHex) || '')) return 'custom';
       return CG_LITE_COLORS.some(c => c.id === id) ? id : 'gris';
     }
     function cgApplyLiteAccent() {
-      const c = CG_LITE_COLORS.find(x => x.id === cgLiteAccentId());
+      const cid = cgLiteAccentId(), c = cid === 'custom' ? { id: 'custom', hex: db.cfg.liteHex } : CG_LITE_COLORS.find(x => x.id === cid);
       const h = c.hex.replace('#', ''), r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
       const s = document.body.style;
@@ -4353,22 +4352,28 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
       document.body.dataset.lite = c.id;
       document.querySelectorAll('.cg-sw').forEach(x => { const on = x.dataset.sw === c.id; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     }
-    function cgSetLiteAccent(id) {
-      if (!CG_LITE_COLORS.some(c => c.id === id)) return;
+    // Un color para toda la app: Lite, Normal y sus vistas.
+    function rlSetAppColor(id, hex) {
+      const c = CG_LITE_COLORS.find(x => x.id === id);
+      if (c) hex = c.hex; else if (id !== 'custom' || !RL_HEX.test(hex || '')) return;
       if (!db.cfg || typeof db.cfg !== 'object') db.cfg = {};
-      db.cfg.liteAccent = id;
-      cgApplyLiteAccent();
+      db.cfg.liteAccent = id; if (id === 'custom') db.cfg.liteHex = hex; else delete db.cfg.liteHex;
+      db.accent = hex; db.cfg.claudeAccent = hex; db.cfg.gemAccent = hex;
+      cgApplyLiteAccent(); try { applyTheme(); } catch (_) {} try { cgApplyModeAccents(); } catch (_) {}
       cgPrefsSave();
-      notify('Color del modo Lite aplicado.');
+      document.querySelectorAll('input[data-appcolor]').forEach(i => { i.value = hex; });
+      notify('Color aplicado en toda la app.');
     }
+    function cgSetLiteAccent(id) { rlSetAppColor(id); }
     function cgSwatchesHtml() {
-      const cur = cgLiteAccentId();
-      return `<div class="cg-sw-g">${CG_LITE_COLORS.map(c => `<button type="button" class="cg-sw ${c.id === cur ? 'on' : ''}" data-sw="${c.id}" aria-pressed="${c.id === cur}"><i class="${c.pattern ? 'carbon' : ''}" style="${c.pattern ? '' : 'background:' + c.hex}"></i>${esc(c.name)}</button>`).join('')}</div>
-        <p class="cg-hint">Estos colores solo afectan al modo Lite. El modo Normal tiene su propio color de acento.</p>`;
+      const cur = cgLiteAccentId(), hex = cur === 'custom' ? db.cfg.liteHex : (CG_LITE_COLORS.find(c => c.id === cur) || {}).hex || '#6b7280';
+      return `<div class="cg-sw-g">${CG_LITE_COLORS.map(c => `<button type="button" class="cg-sw ${c.id === cur ? 'on' : ''}" data-sw="${c.id}" aria-pressed="${c.id === cur}"><i class="${c.pattern ? 'carbon' : ''}" style="${c.pattern ? '' : 'background:' + c.hex}"></i>${esc(c.name)}</button>`).join('')}<label class="cg-sw ${cur === 'custom' ? 'on' : ''}" data-sw="custom" style="position:relative"><input type="color" data-appcolor="1" value="${esc(hex)}" aria-label="Elegir otro color" style="width:100%;height:26px;border:0;padding:0;background:transparent;cursor:pointer">🎨 Otro color</label></div>
+        <p class="cg-hint">El color se aplica en todos los modos: Lite y Normal.</p>`;
     }
     function cgLiteAccentInit() {
       cgApplyLiteAccent();
-      document.addEventListener('click', e => { const b = e.target.closest('.cg-sw'); if (b) { cgSetLiteAccent(b.dataset.sw); } });
+      document.addEventListener('click', e => { const b = e.target.closest('button.cg-sw'); if (b) rlSetAppColor(b.dataset.sw); });
+      document.addEventListener('change', e => { const i = e.target.closest && e.target.closest('input[data-appcolor]'); if (i) rlSetAppColor('custom', i.value); });
     }
 
     /* =====================================================================
@@ -4380,12 +4385,12 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
       ['classic', 'Clásica'], ['minimal', 'Minimalista'], ['linear', 'Lineal'],
       ['grid', 'Cuadrícula automática'], ['grid2', 'Cuadrícula de 2'], ['grid3', 'Cuadrícula de 3'],
       ['stacked', 'Vertical (1 columna)'], ['masonry', 'Mosaico vertical'], ['compact', 'Lista compacta'], ['wide', 'Tarjetas amplias'],
-      ['claude', '🔷 Claude'], ['gemini', '✨ Gemini']
+      ['claude', '🔷 Panel limpio'], ['gemini', '✨ Tarjetas de color']
     ];
 
     // Las preferencias de aspecto viven en su propia clave. Cambiarlas no reescribe tiradas ni armas.
     function cgPrefsSave() {
-      try { localStorage.setItem(CG_PREFS_KEY, JSON.stringify({ v: 1, theme: db.theme, skin: db.skin, accent: db.accent || '', layout: db.layout, density: db.density, liteAccent: (db.cfg && db.cfg.liteAccent) || '', claudeAccent: (db.cfg && db.cfg.claudeAccent) || '', gemAccent: (db.cfg && db.cfg.gemAccent) || '' })); } catch (_) {}
+      try { localStorage.setItem(CG_PREFS_KEY, JSON.stringify({ v: 1, theme: db.theme, skin: db.skin, accent: db.accent || '', layout: db.layout, density: db.density, liteAccent: (db.cfg && db.cfg.liteAccent) || '', liteHex: (db.cfg && db.cfg.liteHex) || '', claudeAccent: (db.cfg && db.cfg.claudeAccent) || '', gemAccent: (db.cfg && db.cfg.gemAccent) || '' })); } catch (_) {}
     }
     function cgPrefsLoad() {
       let p = null;
@@ -4397,6 +4402,7 @@ Se sustituirán los datos actuales. Se conservará una copia local previa si el 
         if (CG_LAYOUTS.some(l => l[0] === p.layout)) db.layout = p.layout;
         if (['normal', 'compact', 'comfortable'].includes(p.density)) db.density = p.density;
         if (CG_LITE_COLORS.some(c => c.id === p.liteAccent)) { if (!db.cfg || typeof db.cfg !== 'object') db.cfg = {}; db.cfg.liteAccent = p.liteAccent; }
+        if (p.liteAccent === 'custom' && RL_HEX.test(p.liteHex || '')) { if (!db.cfg || typeof db.cfg !== 'object') db.cfg = {}; db.cfg.liteAccent = 'custom'; db.cfg.liteHex = p.liteHex; }
         if (!db.cfg || typeof db.cfg !== 'object') db.cfg = {};
         if (/^#[0-9a-fA-F]{6}$/.test(p.claudeAccent || '')) db.cfg.claudeAccent = p.claudeAccent;
         if (/^#[0-9a-fA-F]{6}$/.test(p.gemAccent || '')) db.cfg.gemAccent = p.gemAccent;
@@ -5217,8 +5223,13 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
        Para añadir novedades en el futuro: sube APP_VERSION y añade una entrada
        al principio de CG_NEWS. Si cambia el formato de los datos, sube también APP_SCHEMA.
        ===================================================================== */
-    const APP_VERSION = 'V1.13.1', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
+    const APP_VERSION = 'V1.13.2', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
     const CG_NEWS = [
+      { v: 'V1.13.2', date: '22 dic 2026', items: [
+        'Un solo color para toda la app: eliges en Opciones › Apariencia (o en Ajustes de Lite) y se aplica en Lite y en Normal. Todos los colores disponibles en todos los modos, más «Otro color».',
+        'Opciones más limpia: fuera los colores sueltos de cada vista. Las distribuciones «Claude» y «Gemini» se llaman ahora «Panel limpio» y «Tarjetas de color». Importar datos e Historial de versiones se pliegan.',
+        'La cabecera dice con qué se ha programado la app.'
+      ] },
       { v: 'V1.13.1', date: '22 dic 2026', items: [
         'Barra de abajo más limpia: «Instalaciones» pasa a Más › 📍 Lugares de tiro.',
         'También puedes añadir un lugar desde Nueva tirada con «+ Lugar».'
@@ -5266,7 +5277,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
         { t: 'Historial de Tiradas', p: ['Todas tus tiradas con filtros y vista de detalle.'] },
         { t: 'Análisis Visual', p: ['Gráficos de disparos e interrupciones por arma, munición y cargador.'] },
         { t: 'Armero, Limpieza y Mantenimiento', p: ['Fichas de cada arma con fotos, contadores, cargadores, piezas, accesorios, historial de mantenimiento y semáforo. El intervalo de cada pieza puede ser por disparos, días o sesiones, con su fuente.'] },
-        { t: 'Vistas Claude y Gemini', p: ['En Opciones › Distribución están, junto a las cuadrículas, las vistas Claude (azul, limpia y con números monoespaciados) y Gemini (naranja, con cartulinas de borde de color). Cambian solo el aspecto: tienes las mismas pantallas y datos. Su color se cambia en Opciones.'] },
+        { t: 'Distribuciones', p: ['En Opciones › Apariencia › Distribución eliges cómo se colocan las pantallas: cuadrículas, «Panel limpio» (números monoespaciados) o «Tarjetas de color». Cambian solo el aspecto: tienes las mismas pantallas y datos. El color de la app se elige ahí mismo y vale para todos los modos.'] },
         { t: 'Más: cronómetro, competiciones, munición y documentos', p: ['La pestaña ➕ Más reúne el cronómetro de tiro con micrófono, las competiciones con hit factor, el stock y coste de munición, los documentos con caducidad y el aviso de copia de seguridad.'] },
         { t: 'Opciones', p: ['Tema, aspecto, distribución (12 diseños con vista previa) y densidad. La distribución y la densidad solo afectan a este modo.', 'Copias de seguridad: copia local automática, exportar JSON (también cifrado) y CSV, y restaurar.', 'Colores de cada modo, informe PDF (botón 📄 de la cabecera), sincronización e importación de datos.'] },
         MAN_COMMON ] }
@@ -5945,16 +5956,12 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     function cgNormalCardRender() {
       const box = document.getElementById('cg-lite-settings'); if (!box) return;
       if (CG_MODE !== 'normal') { box.innerHTML = ''; return; }
-      box.innerHTML = `<strong>⚡ Lite, vistas Claude y Gemini</strong>
-        <p class="muted" style="font-size:12px;margin:0">Lite es el modo rápido. Claude y Gemini son vistas de este modo Normal: se eligen en Distribución (arriba) y cada una tiene su color. Todo comparte los mismos datos.</p>
-        <div><label class="cg-lbl">Color del modo Lite</label>${cgSwatchesHtml().replace(/<p class="cg-hint">.*?<\/p>/, '')}</div>
-        <div class="cg-row">${cgColorHtml('claude')}${cgColorHtml('gemini')}</div>
-        <div><label class="cg-lbl">Color de acento de las demás vistas</label>${cgPresetsHtml('data-cg="normacc"')}</div>
-        <div><label class="cg-lbl">Sincronizar dispositivos</label><p class="cg-hint" style="margin:0">Está en <b>Más › 🔄 Sincronizar dispositivos</b>.</p></div>
-        <div><label class="cg-lbl">Importar datos</label>${cgImportHtml()}</div>
-        <div><label class="cg-lbl">📜 Historial de versiones · ahora ${esc(APP_VERSION)}</label>
-          <div class="stack" style="gap:6px">${CG_NEWS.map((n, i) => `<details${i === 0 ? ' open' : ''} style="border:1px solid var(--border,#8884);border-radius:8px;padding:6px 10px"><summary style="cursor:pointer;font-weight:600">${esc(n.v)} <span class="muted" style="font-weight:400;font-size:12px">· ${esc(n.date)}</span></summary><ul style="margin:6px 0 2px;padding-left:18px;font-size:13px">${n.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}</div>
-          <button type="button" class="btn-secondary" data-cg="info-news" style="margin-top:8px">🆕 Ver novedades como ventana</button></div>`;
+      const ac = document.getElementById('rl-appcolor'); if (ac) ac.innerHTML = cgSwatchesHtml();
+      box.dataset.collapsibleReady = 'skip';
+      box.innerHTML = `<strong>📥 Datos y versiones</strong>
+        <p class="cg-hint" style="margin:0">Sincronizar dispositivos está en <b>Más › 🔄 Sincronizar dispositivos</b>. El color de la app, en <b>Apariencia</b>.</p>
+        <div class="cg-card">${cgDetail('o:imp', '📥 Importar datos de otra app', cgImportHtml(), 'Libreta de Tiro, RangeLog Pro…')}</div>
+        <div class="cg-card">${cgDetail('o:news', '📜 Historial de versiones', `<div class="stack" style="gap:6px">${CG_NEWS.map((n, i) => `<details${i === 0 ? ' open' : ''} style="border:1px solid var(--border,#8884);border-radius:8px;padding:6px 10px"><summary style="cursor:pointer;font-weight:600">${esc(n.v)} <span class="muted" style="font-weight:400;font-size:12px">· ${esc(n.date)}</span></summary><ul style="margin:6px 0 2px;padding-left:18px;font-size:13px">${n.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}</div><button type="button" class="btn-secondary" data-cg="info-news" style="margin-top:8px">🆕 Ver novedades como ventana</button>`, 'ahora ' + APP_VERSION)}</div>`;
     }
     function cgNormalMasRender() {
       const box = document.getElementById('cg-mas-box'); if (!box || CG_MODE !== 'normal') return;
@@ -5971,7 +5978,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
       const view = document.getElementById('view-opciones');
       if (!view || document.getElementById('cg-lite-settings')) return;
       const box = document.createElement('div');
-      box.id = 'cg-lite-settings'; box.className = 'card stack';
+      box.id = 'cg-lite-settings'; box.className = 'card stack'; box.dataset.collapsibleReady = 'skip';
       view.appendChild(box);
       cgNormalCardRender();
       box.addEventListener('click', e => { cgClick(e).catch(err => { console.error(err); notify('Algo ha fallado. Inténtalo de nuevo.', 'err'); }); });
