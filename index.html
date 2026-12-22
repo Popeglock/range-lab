@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2UcPcTUfRoINE58HcsbO7XH70ysygh2wrvAb4xtKfU0=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://www.googleapis.com https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tdZXOVrJEZtjUlnqGTJU15jaeTqAQ/Z1do/RypF7cZ0=' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: data:; font-src data:; connect-src 'self' https://www.googleapis.com https://*.supabase.co https://*.supabase.in https://api.open-meteo.com; manifest-src 'self'; form-action 'none'; base-uri 'none'">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -743,7 +743,7 @@
     .cg-th.t-claude { grid-template-columns:1fr; } .cg-th.t-claude i { border:1px solid var(--text-muted); background:transparent; border-radius:2px; } .cg-th.t-claude i:nth-child(n+4) { display:none; }
     .cg-th.t-gemini { grid-template-columns:1fr; } .cg-th.t-gemini i { border-left:4px solid var(--accent); border-radius:6px; } .cg-th.t-gemini i:nth-child(n+4) { display:none; }
     /* Más en Normal y barra inferior de 8 botones */
-    .bottom-nav { grid-template-columns:repeat(8,minmax(0,1fr)); gap:3px; padding-left:3px; padding-right:3px; }
+    .bottom-nav { grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; padding-left:3px; padding-right:3px; }
     .bottom-nav button { font-size:9px; padding:6px 1px; }
     #view-mas .cg-card { margin:0 0 10px; }
     @media (max-width: 420px) {
@@ -891,7 +891,7 @@
         <div class="brand-icon">RL</div>
         <div>
           <div style="font-weight: 900; font-size: 17px; letter-spacing: 0.06em;">Range Lab<span class="cg-lite-badge" id="cg-mode-badge">LITE</span></div>
-          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.13 · motor 1.9.2</div>
+          <div class="muted" style="font-size: 11px; font-weight: 700;">V1.13.1 · motor 1.9.2</div>
         </div>
       </div>
 
@@ -901,7 +901,6 @@
         <button type="button" data-tab="acevr">🏋️ Entreno</button>
         <button type="button" data-tab="analisis">📊 Análisis</button>
         <button type="button" data-tab="armas">🔫 Armero</button>
-        <button type="button" data-tab="instalaciones">📍 Instalaciones</button>
         <button type="button" data-tab="mas">➕ Más</button>
         <button type="button" data-tab="opciones">⚙️ Opciones</button>
       </nav>
@@ -1425,11 +1424,11 @@
          =================================================================== -->
     <section id="view-instalaciones" class="view stack">
       <div>
-        <h2 style="margin: 0; font-size: 22px; font-weight: 900;">Instalaciones</h2>
+        <h2 style="margin: 0; font-size: 22px; font-weight: 900;">📍 Lugares de tiro</h2>
         <p class="muted" style="margin: 2px 0 0; font-size: 13px;">Gestiona galerías, campos de tiro, clubes y otros lugares de entrenamiento.</p>
       </div>
 
-      <div class="card stack">
+      <div class="card stack" data-collapsible-ready="skip">
         <strong style="font-size: 15px;">Lugares de entrenamiento</strong>
         <form id="form-place" style="display: flex; gap: 8px; flex-wrap: wrap;">
           <input type="text" id="new-place-input" required placeholder="Nombre del club, galería o simulador..." style="flex: 1; min-width: 220px;" />
@@ -1601,10 +1600,6 @@
     <button type="button" data-tab="armas">
       <span class="nav-ico">🔫</span>
       <span>Armero</span>
-    </button>
-    <button type="button" data-tab="instalaciones">
-      <span class="nav-ico">📍</span>
-      <span>Instal.</span>
     </button>
     <button type="button" data-tab="mas">
       <span class="nav-ico">➕</span>
@@ -2452,7 +2447,7 @@
       if (tabName === 'mas' && typeof cgNormalMasRender === 'function') cgNormalMasRender();
 
       document.querySelectorAll('[data-tab]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tabName);
+        btn.classList.toggle('active', btn.dataset.tab === (tabName === 'instalaciones' ? 'mas' : tabName));
       });
 
       if (tabName === 'tirada') renderTiradaForm();
@@ -3497,7 +3492,7 @@
       if (prefs.summary !== false) blocks.push(`<div class="card stack"><strong>📈 Resumen de actividad</strong><div class="grid-2"><div><div class="muted" style="font-size:11px;">Sesiones registradas</div><div style="font-size:25px;font-weight:900;">${(db.logs||[]).length}</div></div><div><div class="muted" style="font-size:11px;">Disparos reales acumulados</div><div style="font-size:25px;font-weight:900;">${realShots.toLocaleString('es-ES')}</div></div></div></div>`);
       if (prefs.recent !== false) blocks.push(`<div class="card stack"><strong>🕘 Últimas sesiones</strong>${recent.length ? recent.map(x=>`<div class="row-between" style="font-size:12px;border-bottom:1px solid var(--border);padding:5px 0;"><span>${esc(x.date||'Sin fecha')} · ${esc(x.place||'Sin lugar')}</span><strong>${safeNumber(x.realShots != null ? x.realShots : x.shots).toLocaleString('es-ES')} disp.</strong></div>`).join('') : '<p class="muted" style="font-size:12px;margin:0;">Todavía no hay sesiones registradas.</p>'}</div>`);
       if (prefs.arsenal !== false) blocks.push(`<div class="card stack"><strong>🔫 Mi armero</strong><div class="row-between"><span class="muted" style="font-size:12px;">Armas registradas</span><strong style="font-size:22px;">${(db.guns||[]).length}</strong></div><div class="row-between"><span class="muted" style="font-size:12px;">Accesorios vinculados</span><strong>${(db.guns||[]).reduce((n,g)=>n+(g.accessories||[]).filter(a=>a.status!=='Retirado').length,0)}</strong></div><button type="button" class="btn btn-sm" data-goto="armas">Abrir Armero</button></div>`);
-      if (prefs.shortcuts !== false) blocks.push(`<div class="card stack"><strong>⚡ Accesos rápidos</strong><div class="grid-2"><button type="button" class="btn btn-accent" data-goto="tirada">Nueva tirada</button><button type="button" class="btn" data-goto="historial">Historial</button><button type="button" class="btn" data-goto="acevr">Entreno</button><button type="button" class="btn" data-goto="analisis">Análisis</button><button type="button" class="btn" data-goto="instalaciones">Instalaciones</button><button type="button" class="btn" data-goto="opciones">Opciones</button></div></div>`);
+      if (prefs.shortcuts !== false) blocks.push(`<div class="card stack"><strong>⚡ Accesos rápidos</strong><div class="grid-2"><button type="button" class="btn btn-accent" data-goto="tirada">Nueva tirada</button><button type="button" class="btn" data-goto="historial">Historial</button><button type="button" class="btn" data-goto="acevr">Entreno</button><button type="button" class="btn" data-goto="analisis">Análisis</button><button type="button" class="btn" data-goto="instalaciones">Lugares</button><button type="button" class="btn" data-goto="opciones">Opciones</button></div></div>`);
       host.innerHTML = blocks.join('');
       host.querySelectorAll('[data-goto]').forEach(btn => btn.addEventListener('click',()=>openTab(btn.dataset.goto)));
     }
@@ -5222,8 +5217,12 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
        Para añadir novedades en el futuro: sube APP_VERSION y añade una entrada
        al principio de CG_NEWS. Si cambia el formato de los datos, sube también APP_SCHEMA.
        ===================================================================== */
-    const APP_VERSION = 'V1.13', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
+    const APP_VERSION = 'V1.13.1', APP_SCHEMA = 1, SEEN_KEY = 'clauGPT_seen_ver_v1';
     const CG_NEWS = [
+      { v: 'V1.13.1', date: '22 dic 2026', items: [
+        'Barra de abajo más limpia: «Instalaciones» pasa a Más › 📍 Lugares de tiro.',
+        'También puedes añadir un lugar desde Nueva tirada con «+ Lugar».'
+      ] },
       { v: 'V1.13', date: '20 dic 2026', items: [
         'Sincroniza con tu Google Drive: sin crear cuentas nuevas. Entra con tu Google, pon tu frase secreta y listo (Más › Sincronizar dispositivos).',
         'Los datos viajan cifrados y se guardan en una carpeta oculta de tu Drive que solo usa Range Lab.',
@@ -5500,7 +5499,7 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     function exMasHtml() {
       exEnsure();
       const nd = exDocsAlert(), left = db.ammoStock.reduce((a, s) => a + (s.qtyLeft || 0), 0);
-      const syc = syCfg(), sySum = syc.access ? (syc.last ? '✅ ' + new Date(syc.last).toLocaleDateString('es-ES') : 'conectado') : (syc.url ? 'sin entrar' : 'sin configurar');
+      const syc = syCfg(), sySum = syc.mode === 'gdrive' && !syc.access ? (syc.uid ? 'Google Drive · reconectar' : 'Google Drive') : syc.access ? (syc.last ? '✅ ' + new Date(syc.last).toLocaleDateString('es-ES') : 'conectado') : (syc.url ? 'sin entrar' : 'sin configurar');
       return `<div class="cg-card">${cgDetail('x:sync', '🔄 Sincronizar dispositivos', `<div class="cg-sync-wrap">${cgSyncHtml()}</div>`, sySum)}</div>
         <div class="cg-card">${cgDetail('x:ana', '🤖 Asistente de reglas', rlAnalyzeHtml(), rlAnalyzeSummary())}</div>
         <div class="cg-card">${cgDetail('x:diag', '🔧 Diagnóstico de interrupciones', rlDiagHtml(), rlDiagSummary())}</div>
@@ -5959,7 +5958,8 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
     }
     function cgNormalMasRender() {
       const box = document.getElementById('cg-mas-box'); if (!box || CG_MODE !== 'normal') return;
-      box.innerHTML = `<strong>➕ Más</strong>` + exMasHtml();
+      const np = (db && db.places || []).length;
+      box.innerHTML = `<strong>➕ Más</strong>` + exMasHtml() + `<div class="cg-card"><button type="button" class="cg-btn" data-cg="goto" data-v="instalaciones" style="width:100%;justify-content:space-between;display:flex;align-items:center"><span>📍 Lugares de tiro</span><span class="cg-hint" style="margin:0">${np} guardado${np === 1 ? '' : 's'} ›</span></button></div>`;
     }
     function cgNormalMasInit() {
       const view = document.getElementById('view-mas'); if (!view || view.dataset.cgInit) return;
@@ -5983,7 +5983,8 @@ create policy "rl_delete" on public.rl_records for delete using (auth.uid() = us
       const d = CG.d;
       if (typeof a === 'string' && (a.startsWith('en-') || a.startsWith('dg-')) && (await rlEntClick(a, t, v)) !== false) return;
       if (typeof a === 'string' && (a.startsWith('tm-') ? tmClick(a, v, k) !== false : (a.startsWith('dc-') || a.startsWith('st-') || a.startsWith('cp-')) && (await exClick(a, t, v, k)) !== false)) return;
-      if (a === 'open') { cgToggleOpen(v); cgRender(); }
+      if (a === 'goto') { try { openTab(v); } catch (_) {} }
+      else if (a === 'open') { cgToggleOpen(v); cgRender(); }
       else if (a === 'theme') cgSetTheme(v);
       else if (a === 'geo') await rlGeoApply('lite');
       else if (a === 'info-news') cgInfoOpen('news');
